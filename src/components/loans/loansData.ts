@@ -120,6 +120,13 @@ export function sum(rows: Loan[]) {
   return rows.reduce((total, loan) => total + (loan.net ?? 0), 0)
 }
 
+/** How much of their net commitment has been released, for the loans whose list states it. */
+export function releasedFrom(rows: Loan[]) {
+  const stated = rows.filter(loan => loan.availed !== null)
+  const amount = stated.reduce((total, loan) => total + loan.availed!, 0)
+  return { stated: stated.length, amount, percent: 100 * amount / sum(stated) }
+}
+
 export type Group = { name: string, loans: Loan[], net: number }
 
 export function groupBy(rows: Loan[], names: (loan: Loan) => (string | null)[]): Group[] {
@@ -165,6 +172,7 @@ export function topTen(groups: (Group & { title: string, href: string })[], byCo
 /** Format millions of US dollars. */
 export function usd(millions: number | null, digits = 2) {
   if (millions === null) return '—'
+  if (!millions) return 'US$0'
   const [value, unit] = millions >= 1000 ? [millions / 1000, 'B'] : [millions, 'M']
   return 'US$' + value.toLocaleString('en-PH', { minimumFractionDigits: digits, maximumFractionDigits: digits }) + unit
 }

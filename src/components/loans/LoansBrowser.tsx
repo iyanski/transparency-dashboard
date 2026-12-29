@@ -7,7 +7,7 @@ import BudgetRanking from '@/components/budget/BudgetRanking'
 import LoanGroupTable from './LoanGroupTable'
 import LoansLayout, { Note, YearNote } from './LoansLayout'
 import {
-  areaNames, browseLink, describe, formatDate, groupLoans, latestLoans, plural, sum, topTen, usd,
+  areaNames, browseLink, describe, formatDate, groupLoans, latestLoans, plural, releasedFrom, sum, topTen, usd,
   useDescriptions, useLoanParams, useLoans, type GroupKind, type Loan,
 } from './loansData'
 
@@ -129,9 +129,7 @@ export default function LoansBrowser({ page: pageName = 'loans' }: { page?: keyo
   }).sort(compare(sort.field, sort.descending))
 
   const total = sum(rows)
-  // Progress covers only the loans whose list states a released amount.
-  const measured = rows.filter(loan => loan.availed !== null)
-  const released = 100 * measured.reduce((amount, loan) => amount + loan.availed!, 0) / sum(measured)
+  const released = releasedFrom(rows)
   const grouped = view === 'results' || view === 'charts' ? undefined : groupLoans(rows, view as GroupKind, years)
   const count = (grouped ?? rows).length
   const pageCount = Math.ceil(count / rowsPerPage)
@@ -283,7 +281,7 @@ export default function LoansBrowser({ page: pageName = 'loans' }: { page?: keyo
                 <span><strong>{rows.length.toLocaleString('en-PH')}</strong> {rows.length === 1 ? 'loan' : 'loans'}</span>
                 <span><strong>{new Set(rows.map(loan => loan.project)).size}</strong> projects</span>
                 {total > 0 && <span><strong>{usd(total)}</strong> net commitment</span>}
-                {measured.length > 0 && <span><strong>{released.toFixed(1)}%</strong> released{measured.length < rows.length && ` (stated for ${plural(measured.length, 'loan')})`}</span>}
+                {released.stated > 0 && <span><strong>{released.percent.toFixed(1)}%</strong> released{released.stated < rows.length && ` (stated for ${plural(released.stated, 'loan')})`}</span>}
               </div>
               <div className="mb-4 space-y-2 empty:hidden">
                 {years.length !== 1 && (

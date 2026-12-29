@@ -5,7 +5,7 @@ import { formatGAAAmount } from '@/lib/formatGAAAmount'
 interface BudgetTrendProps {
   title: string
   data: { year: number, amount: number | null }[]
-  selectedYear: number
+  selectedYear?: number
   footer?: React.ReactNode
   format?: (amount: number) => string
   formatAxis?: (amount: number) => string

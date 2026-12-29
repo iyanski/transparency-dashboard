@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react'
 import { Helmet } from '@dr.pogodin/react-helmet'
 import { Link } from 'react-router-dom'
-import { ArrowRight, CalendarDays, Info, Search } from 'lucide-react'
+import { ArrowRight, Info, Search } from 'lucide-react'
 import Navigation from '@/components/Navigation'
 import Footer from '@/components/Footer'
 import PageMasthead from '@/components/PageMasthead'
+import YearTabs from '@/components/YearTabs'
 import BudgetTrend from '@/components/budget/BudgetTrend'
 import { usd, usdTick, yearNotes, type YearTotal } from './loansData'
 
@@ -43,28 +44,17 @@ export default function LoansLayout({ title, description, year, failed, loading,
 
 interface YearBarProps {
   years: number[]
-  year: number
-  onChange: (year: string) => void
+  year?: number
+  onChange: (year: number) => void
+  onSelectAll?: () => void
   children?: ReactNode
 }
 
-export function YearBar({ years, year, onChange, children }: YearBarProps) {
+export function YearBar({ years, year, onChange, onSelectAll, children }: YearBarProps) {
   return (
     <div className="border-b border-ed-rule bg-ed-paper-2">
       <div className="page-width flex flex-wrap items-center justify-between gap-3 py-4">
-        <label className="flex items-center gap-3">
-          <span className="eyebrow flex items-center gap-2">
-            <CalendarDays size={16} className="text-ed-navy" aria-hidden="true" />
-            Fiscal year
-          </span>
-          <select
-            value={year}
-            onChange={event => onChange(event.target.value)}
-            className="h-11 min-w-28 border border-ed-rule-strong bg-white px-2 text-sm font-semibold text-ed-navy"
-          >
-            {years.map(option => <option key={option} value={option}>{option}</option>)}
-          </select>
-        </label>
+        <YearTabs years={years} year={year} onChange={onChange} onSelectAll={onSelectAll} />
         {children}
       </div>
     </div>
@@ -118,7 +108,7 @@ export function SearchBox({ label, value, onChange }: SearchBoxProps) {
 
 interface LoansTrendProps {
   totals: YearTotal[]
-  year: number
+  year?: number
   onSelect: (year: number) => void
 }
 

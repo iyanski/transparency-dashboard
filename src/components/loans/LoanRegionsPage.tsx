@@ -34,7 +34,7 @@ export default function LoanRegionsPage() {
 
   return (
     <LoansLayout title={title} description={description} year={year}>
-      <YearBar years={data.years} year={year} onChange={value => update({ year: value })}>
+      <YearBar years={data.years} year={year} onChange={value => update({ year: String(value) })}>
         <SearchBox label="Search regions" value={query} onChange={value => update({ q: value })} />
       </YearBar>
       <main className="page-width flex-1 space-y-6 py-6">
