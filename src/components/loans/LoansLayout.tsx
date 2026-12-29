@@ -11,7 +11,7 @@ import { usd, usdTick, yearNotes, type YearTotal } from './loansData'
 interface LoansLayoutProps {
   title: string
   description: string
-  year?: number | 'all'
+  year?: number
   failed?: boolean
   loading?: boolean
   children?: ReactNode
@@ -29,7 +29,7 @@ export default function LoansLayout({ title, description, year, failed, loading,
         eyebrow="Official development assistance"
         title={title}
         description={description}
-        meta={year && (year === 'all' ? 'All years' : `FY ${year}`)}
+        meta={year ? `FY ${year}` : undefined}
       />
       {failed || loading ? (
         <main className="page-width flex-1 py-10">
@@ -43,13 +43,12 @@ export default function LoansLayout({ title, description, year, failed, loading,
 
 interface YearBarProps {
   years: number[]
-  year: number | 'all'
+  year: number
   onChange: (year: string) => void
-  allYears?: boolean
   children?: ReactNode
 }
 
-export function YearBar({ years, year, onChange, allYears, children }: YearBarProps) {
+export function YearBar({ years, year, onChange, children }: YearBarProps) {
   return (
     <div className="border-b border-ed-rule bg-ed-paper-2">
       <div className="page-width flex flex-wrap items-center justify-between gap-3 py-4">
@@ -63,7 +62,6 @@ export function YearBar({ years, year, onChange, allYears, children }: YearBarPr
             onChange={event => onChange(event.target.value)}
             className="h-11 min-w-28 border border-ed-rule-strong bg-white px-2 text-sm font-semibold text-ed-navy"
           >
-            {allYears && <option value="all">All years</option>}
             {years.map(option => <option key={option} value={option}>{option}</option>)}
           </select>
         </label>
@@ -82,8 +80,8 @@ export function Note({ children }: { children: ReactNode }) {
   )
 }
 
-export function YearNote({ year }: { year: number | 'all' }) {
-  return year !== 'all' && yearNotes[year] ? <Note>{yearNotes[year]}</Note> : null
+export function YearNote({ year }: { year: number }) {
+  return yearNotes[year] ? <Note>{yearNotes[year]}</Note> : null
 }
 
 export const summaryLayout = 'max-md:grid-cols-2 max-md:[&>div:first-child]:col-span-2'

@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import { plural, usd, type Group } from './loansData'
 
-export type RankedGroup = Group & { title: string, href: string, rank: number, detail?: string }
+export type RankedGroup = Group & { title: string, href: string, rank: number, detail?: string, change?: string }
 
 interface LoanGroupTableProps {
   label: string
@@ -9,9 +9,11 @@ interface LoanGroupTableProps {
   /** What each group is a share of: a total in millions of US dollars, or a number of loans. */
   shareOf: { net: number } | { loans: number }
   amountLabel?: string
+  changeLabel?: string
 }
 
-export default function LoanGroupTable({ label, groups, shareOf, amountLabel = 'Net commitment' }: LoanGroupTableProps) {
+export default function LoanGroupTable({ label, groups, shareOf, amountLabel = 'Net commitment', changeLabel }: LoanGroupTableProps) {
+  const hasChange = groups.some(group => group.change)
   const byCount = 'loans' in shareOf
   return (
     <table className="w-full text-left text-sm tabular-nums">
@@ -21,6 +23,7 @@ export default function LoanGroupTable({ label, groups, shareOf, amountLabel = '
           <th scope="col" className="hidden px-3 py-3 text-right sm:table-cell">Loans</th>
           <th scope="col" className="hidden px-3 py-3 text-right sm:table-cell">{byCount ? 'Share of loans' : 'Share'}</th>
           <th scope="col" className="px-3 py-3 text-right sm:px-5">{amountLabel}</th>
+          {hasChange && <th scope="col" className="hidden px-3 py-3 text-right sm:px-5 md:table-cell">{changeLabel}</th>}
         </tr>
       </thead>
       <tbody className="divide-y divide-ed-rule">
@@ -50,6 +53,7 @@ export default function LoanGroupTable({ label, groups, shareOf, amountLabel = '
               <td className="px-3 py-3 text-right font-semibold whitespace-nowrap sm:px-5">
                 {group.loans.some(loan => loan.net !== null) ? usd(group.net) : '—'}
               </td>
+              {hasChange && <td className="hidden px-3 py-3 text-right whitespace-nowrap sm:px-5 md:table-cell">{group.change}</td>}
             </tr>
           )
         })}

@@ -46,7 +46,7 @@ const groups = [
       { path: '/loans', label: 'Loans overview', icon: BarChart3 },
       { path: '/loans/browse', label: 'Browse loans', icon: Search },
       { path: '/loans/projects', label: 'Projects', icon: FolderKanban },
-      { path: '/loans/areas', label: 'Areas', icon: MapPin },
+      { path: '/loans/regions', label: 'Regions', icon: MapPin },
     ],
   },
 ]

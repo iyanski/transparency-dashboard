@@ -22,8 +22,8 @@ export default function LoansOverview() {
   const listed = sum(rows)
   // The 2014 list has no usable amounts, so its rankings go by number of loans.
   const byCount = !listed
-  const lenders = groupLoans(rows, 'partner', year)
-  const agencies = groupLoans(rows, 'agency', year).filter(agency => agency.title.toLowerCase().includes(query.trim().toLowerCase()))
+  const lenders = groupLoans(rows, 'partner', [year])
+  const agencies = groupLoans(rows, 'agency', [year]).filter(agency => agency.title.toLowerCase().includes(query.trim().toLowerCase()))
   const selectYear = (value: string | number) => update({ year: String(value) })
 
   return (

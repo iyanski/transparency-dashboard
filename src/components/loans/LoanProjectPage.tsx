@@ -51,7 +51,7 @@ export default function LoanProjectPage() {
           { label: 'Net commitment', icon: Wallet, value: current.some(loan => loan.net !== null) ? usd(sum(current)) : '—', detail: `${plural(current.length, 'loan')} in the ${lastYear} list` },
           { label: 'Lender', icon: Handshake, value: unique(loans.map(loan => loan.partner)).join(', ') },
           { label: 'Agency', icon: Building2, value: unique(current.map(loan => loan.agency)).join(', ') || '—' },
-          { label: 'Area', icon: MapPin, value: areas.length === 1 ? areas[0] : areas.length ? plural(areas.length, 'region') : 'Not stated', detail: areas.length > 1 ? areas.join(', ') : undefined },
+          { label: 'Region', icon: MapPin, value: areas.length === 1 ? areas[0] : areas.length ? plural(areas.length, 'region') : 'Not stated', detail: areas.length > 1 ? areas.join(', ') : undefined },
         ]} />
         <YearNote year={lastYear} />
         <div className={hasTrend && (texts.length || current.length > 1) ? 'grid gap-5 lg:grid-cols-2' : 'space-y-5'}>

@@ -5,9 +5,9 @@ import Pagination from '@/components/Pagination'
 import { Button } from '@/components/ui/button'
 import BudgetRanking from '@/components/budget/BudgetRanking'
 import LoanGroupTable from './LoanGroupTable'
-import LoansLayout, { Note, YearBar, YearNote } from './LoansLayout'
+import LoansLayout, { Note, YearNote } from './LoansLayout'
 import {
-  areaNames, describe, formatDate, groupLoans, latestLoans, plural, selectedYear, sum, topTen, usd,
+  areaNames, browseLink, describe, formatDate, groupLoans, latestLoans, plural, sum, topTen, usd,
   useDescriptions, useLoanParams, useLoans, type GroupKind, type Loan,
 } from './loansData'
 
@@ -22,25 +22,26 @@ const views = [
   { id: 'project', label: 'Projects', icon: FolderKanban },
   { id: 'partner', label: 'Lenders', icon: Handshake },
   { id: 'agency', label: 'Agencies', icon: Landmark },
-  { id: 'area', label: 'Areas', icon: MapPin },
+  { id: 'area', label: 'Regions', icon: MapPin },
 ]
 
 const filters: { key: string, label: string, values: (loan: Loan) => (string | null)[] }[] = [
+  { key: 'year', label: 'Year', values: loan => [String(loan.year)] },
   { key: 'partner', label: 'Lender', values: loan => [loan.partner] },
   { key: 'agency', label: 'Agency', values: loan => [loan.agency] },
-  { key: 'area', label: 'Area', values: loan => loan.regions },
+  { key: 'area', label: 'Region', values: loan => loan.regions },
   { key: 'kind', label: 'Loan type', values: loan => [loan.kind] },
   { key: 'status', label: 'Status', values: loan => [loan.status] },
 ]
 
 const columns = [
-  ['loan_id', 'Loan ID'], ['title', 'Title'], ['partner', 'Lender'], ['agency', 'Agency'], ['regions', 'Area'],
+  ['loan_id', 'Loan ID'], ['title', 'Title'], ['year', 'Year'], ['partner', 'Lender'], ['agency', 'Agency'], ['regions', 'Region'],
   ['net', 'Net commitment'], ['availed', 'Released'], ['progress', '% released'], ['status', 'Status'], ['kind', 'Type'],
   ['signed', 'Signed'], ['closing', 'Closing'],
 ] as const
 
 type SortField = typeof columns[number][0]
-const numeric: SortField[] = ['net', 'availed', 'progress']
+const numeric: SortField[] = ['year', 'net', 'availed', 'progress']
 
 const statusStyles: Record<string, string> = {
   Closed: 'bg-green-100 text-green-800',
@@ -103,22 +104,24 @@ export default function LoansBrowser({ page: pageName = 'loans' }: { page?: keyo
   const resultsRef = useRef<HTMLDivElement>(null)
   if (!data) return <LoansLayout title={title} description={description} failed={failed} loading />
 
-  const year = params.get('year') === 'all' ? 'all' : selectedYear(params, data.years)
-  const inYear = year === 'all' ? latestLoans(data.loans) : data.loans.filter(loan => loan.year === year)
+  const years = data.years.filter(year => params.getAll('year').includes(String(year)))
+  // A loan is listed in every year it stays active, so count it once, from the latest year chosen.
+  const inYears = latestLoans(years.length ? data.loans.filter(loan => years.includes(loan.year)) : data.loans)
   const query = params.get('q') ?? ''
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
   const view = views.find(({ id }) => id === params.get('view'))?.id ?? defaultView
   const groups = filters.map(filter => {
+    if (filter.key === 'year') return { ...filter, selected: years.map(String), choices: data.years.map(String) }
     const selected = params.getAll(filter.key)
-    const choices = [...new Set([...inYear.flatMap(filter.values), ...selected])].filter((value): value is string => Boolean(value))
+    const choices = [...new Set([...inYears.flatMap(filter.values), ...selected])].filter((value): value is string => Boolean(value))
     const order = Object.keys(areaNames)
     choices.sort((a, b) => filter.key === 'area' ? order.indexOf(a) - order.indexOf(b) : textSort.compare(a, b))
     return { ...filter, selected, choices }
   })
   const active = groups.filter(group => group.selected.length)
 
-  const rows = inYear.filter(loan => {
-    if (active.some(({ values, selected }) => !values(loan).some(value => value && selected.includes(value)))) return false
+  const rows = inYears.filter(loan => {
+    if (active.some(({ key, values, selected }) => key !== 'year' && !values(loan).some(value => value && selected.includes(value)))) return false
     if (!words.length) return true
     const text = [loan.title, loan.loan_id, loan.partner, loan.agency, ...loan.regions.map(optionName), describe(descriptions, loan)]
       .join(' ').toLowerCase()
@@ -129,14 +132,15 @@ export default function LoansBrowser({ page: pageName = 'loans' }: { page?: keyo
   // Progress covers only the loans whose list states a released amount.
   const measured = rows.filter(loan => loan.availed !== null)
   const released = 100 * measured.reduce((amount, loan) => amount + loan.availed!, 0) / sum(measured)
-  const grouped = view === 'results' || view === 'charts' ? undefined : groupLoans(rows, view as GroupKind, year)
+  const grouped = view === 'results' || view === 'charts' ? undefined : groupLoans(rows, view as GroupKind, years)
   const count = (grouped ?? rows).length
   const pageCount = Math.ceil(count / rowsPerPage)
   const page = Math.max(1, Math.min(pageCount, Math.floor(Number(params.get('page'))) || 1))
   const start = (page - 1) * rowsPerPage
+  const fileName = ['oda-loans', ...years].join('-')
   const shareOf = view === 'area' || !total ? { loans: rows.length } : { net: total }
   const chart = (kind: GroupKind, plural_: string) => {
-    const items = groupLoans(rows, kind, year)
+    const items = groupLoans(rows, kind, years)
     const byCount = kind === 'area' || !total
     return (
       <BudgetRanking
@@ -148,10 +152,7 @@ export default function LoansBrowser({ page: pageName = 'loans' }: { page?: keyo
   }
 
   return (
-    <LoansLayout title={title} description={description} year={year}>
-      <YearBar years={data.years} year={year} allYears onChange={value => update({ year: value })}>
-        {year === 'all' && <p className="text-sm text-ed-ink-2">Each loan appears once, as in the last list that includes it.</p>}
-      </YearBar>
+    <LoansLayout title={title} description={description} year={years.length === 1 ? years[0] : undefined}>
       <main className="page-width flex-1 py-6">
         <section aria-label="Loan search" className="mb-5 border border-ed-rule bg-ed-paper-2 p-3 sm:p-4">
           <div className="flex items-center gap-2 sm:gap-3">
@@ -178,7 +179,7 @@ export default function LoansBrowser({ page: pageName = 'loans' }: { page?: keyo
           </div>
 
           {showFilters && (
-            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1.4fr_0.8fr_0.8fr]">
+            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-[0.8fr_0.9fr_0.9fr_1.4fr_1fr_1fr]">
               {groups.map(({ key, label, choices, selected }) => {
                 const all = choices.length > 0 && choices.every(choice => selected.includes(choice))
                 return (
@@ -208,7 +209,7 @@ export default function LoansBrowser({ page: pageName = 'loans' }: { page?: keyo
                           <span className="truncate">{optionName(choice)}</span>
                         </label>
                       ))}
-                      {!choices.length && <p className="p-2 text-[13px] text-ed-ink-2">Not in the {year} list</p>}
+                      {!choices.length && <p className="p-2 text-[13px] text-ed-ink-2">Not in {years.length === 1 ? `the ${years[0]} list` : 'these lists'}</p>}
                     </div>
                   </fieldset>
                 )
@@ -237,7 +238,7 @@ export default function LoansBrowser({ page: pageName = 'loans' }: { page?: keyo
           {rows.length === 0 ? (
             <div className="border border-ed-rule p-8 text-center" role="status">
               <h2 className="text-xl font-semibold">No loans found</h2>
-              <p className="mt-2 text-sm text-ed-ink-2">Try a different search term or year, or remove a filter.</p>
+              <p className="mt-2 text-sm text-ed-ink-2">Try a different search term or remove a filter.</p>
             </div>
           ) : (
             <>
@@ -269,10 +270,10 @@ export default function LoansBrowser({ page: pageName = 'loans' }: { page?: keyo
                       {[10, 20, 50, 100].map(size => <option key={size} value={size}>{size} rows</option>)}
                     </select>
                   )}
-                  <Button variant="outline" size="sm" onClick={() => save(JSON.stringify(exportRows(rows), null, 2), 'application/json', `oda-loans-${year}.json`)}>
+                  <Button variant="outline" size="sm" onClick={() => save(JSON.stringify(exportRows(rows), null, 2), 'application/json', fileName + '.json')}>
                     <Download className="size-4" />JSON
                   </Button>
-                  <Button variant="outline" size="sm" onClick={() => save(toCsv(rows), 'text/csv;charset=utf-8', `oda-loans-${year}.csv`)}>
+                  <Button variant="outline" size="sm" onClick={() => save(toCsv(rows), 'text/csv;charset=utf-8', fileName + '.csv')}>
                     <Download className="size-4" />CSV
                   </Button>
                 </div>
@@ -281,12 +282,15 @@ export default function LoansBrowser({ page: pageName = 'loans' }: { page?: keyo
               <div role="status" className="flex flex-wrap items-center gap-x-5 gap-y-2 py-4 text-[13px] text-ed-ink-2">
                 <span><strong>{rows.length.toLocaleString('en-PH')}</strong> {rows.length === 1 ? 'loan' : 'loans'}</span>
                 <span><strong>{new Set(rows.map(loan => loan.project)).size}</strong> projects</span>
-                {total > 0 && year !== 'all' && <span><strong>{usd(total)}</strong> net commitment</span>}
-                {measured.length > 0 && year !== 'all' && <span><strong>{released.toFixed(1)}%</strong> released</span>}
+                {total > 0 && <span><strong>{usd(total)}</strong> net commitment</span>}
+                {measured.length > 0 && <span><strong>{released.toFixed(1)}%</strong> released{measured.length < rows.length && ` (stated for ${plural(measured.length, 'loan')})`}</span>}
               </div>
               <div className="mb-4 space-y-2 empty:hidden">
-                <YearNote year={year} />
-                {view === 'area' && <Note>A loan that covers several regions counts in full in each one, so do not add the areas together.</Note>}
+                {years.length !== 1 && (
+                  <Note>Each loan counts once, with the figures from the latest {years.length ? 'chosen year' : 'year'} that lists it.</Note>
+                )}
+                {years.map(year => <YearNote key={year} year={year} />)}
+                {view === 'area' && <Note>A loan that covers several regions counts in full in each one, so do not add the regions together.</Note>}
               </div>
 
               {view === 'charts' && (
@@ -294,14 +298,14 @@ export default function LoansBrowser({ page: pageName = 'loans' }: { page?: keyo
                   {chart('project', 'projects')}
                   {chart('partner', 'lenders')}
                   {chart('agency', 'agencies')}
-                  {chart('area', 'areas')}
+                  {chart('area', 'regions')}
                 </div>
               )}
 
               {grouped && (grouped.length ? (
                 <div className="border border-ed-rule">
                   <LoanGroupTable
-                    label={{ project: 'Project', partner: 'Lender', agency: 'Agency', area: 'Area' }[view as GroupKind]}
+                    label={{ project: 'Project', partner: 'Lender', agency: 'Agency', area: 'Region' }[view as GroupKind]}
                     groups={grouped.slice(start, start + rowsPerPage)}
                     shareOf={shareOf}
                     amountLabel={view === 'area' ? 'Total of these loans' : undefined}
@@ -339,7 +343,6 @@ export default function LoansBrowser({ page: pageName = 'loans' }: { page?: keyo
                       {rows.slice(start, start + rowsPerPage).map((loan, index) => {
                         const progress = fieldValue(loan, 'progress')
                         const areas = loan.regions.map(optionName).join(', ')
-                        const browse = (key: string, value: string) => `/loans/browse?${new URLSearchParams({ year: String(year), [key]: value })}`
                         return (
                           <tr key={start + index} className="hover:bg-ed-paper-2">
                             <td className="left-0 border-r border-ed-rule bg-white px-3 py-3 font-mono whitespace-nowrap text-ed-navy sm:sticky">
@@ -347,13 +350,13 @@ export default function LoansBrowser({ page: pageName = 'loans' }: { page?: keyo
                             </td>
                             <td className="px-3 py-2">
                               <Link to={`/loans/projects/${loan.project}`} className="line-clamp-2 w-48 hover:underline lg:w-72" title={loan.title}>{loan.title}</Link>
-                              {year === 'all' && <span className="text-xs text-ed-ink-2">Last listed {loan.year}</span>}
+                            </td>
+                            <td className="px-3 py-2 text-right">{loan.year}</td>
+                            <td className="px-3 py-2 whitespace-nowrap">
+                              <Link to={browseLink(years, 'partner', loan.partner)} className="text-ed-navy hover:underline">{loan.partner}</Link>
                             </td>
                             <td className="px-3 py-2 whitespace-nowrap">
-                              <Link to={browse('partner', loan.partner)} className="text-ed-navy hover:underline">{loan.partner}</Link>
-                            </td>
-                            <td className="px-3 py-2 whitespace-nowrap">
-                              {loan.agency ? <Link to={browse('agency', loan.agency)} className="text-ed-navy hover:underline">{loan.agency}</Link> : '—'}
+                              {loan.agency ? <Link to={browseLink(years, 'agency', loan.agency)} className="text-ed-navy hover:underline">{loan.agency}</Link> : '—'}
                             </td>
                             <td className="px-3 py-2"><span className="block max-w-36 truncate" title={areas}>{loan.regions.join(', ') || '—'}</span></td>
                             <td className="px-3 py-2 text-right font-semibold whitespace-nowrap">{usd(loan.net)}</td>

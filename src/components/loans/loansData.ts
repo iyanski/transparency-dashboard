@@ -106,7 +106,7 @@ export function selectedYear(params: URLSearchParams, years: number[]) {
   return years.includes(year) ? year : years[0]
 }
 
-/** One entry per loan, from the most recent list that includes it. */
+/** One entry per loan, from the most recent of these lists that includes it. */
 export function latestLoans(all: Loan[]) {
   const latest = new Map<string, Loan>()
   for (const loan of all) {
@@ -133,10 +133,14 @@ export function groupBy(rows: Loan[], names: (loan: Loan) => (string | null)[]):
     .sort((a, b) => b.net - a.net || b.loans.length - a.loans.length || a.name.localeCompare(b.name))
 }
 
+export function browseLink(years: number[], name: string, value: string) {
+  return '/loans/browse?' + new URLSearchParams([...years.map(year => ['year', String(year)]), [name, value]])
+}
+
 export type GroupKind = 'project' | 'partner' | 'agency' | 'area'
 
 /** Rank groups of loans, each linked to its project page or to its loans. */
-export function groupLoans(rows: Loan[], kind: GroupKind, year: number | 'all') {
+export function groupLoans(rows: Loan[], kind: GroupKind, years: number[]) {
   const groups = groupBy(rows, loan => kind === 'area' ? loan.regions : [loan[kind]])
   if (kind === 'area') groups.sort((a, b) => b.loans.length - a.loans.length)
   return groups.map((group, index) => ({
@@ -144,7 +148,7 @@ export function groupLoans(rows: Loan[], kind: GroupKind, year: number | 'all') 
     rank: index + 1,
     title: kind === 'project' ? group.loans[0].title : areaNames[group.name] ?? group.name,
     href: kind === 'project' ? `/loans/projects/${group.name}`
-      : `/loans/browse?${new URLSearchParams({ year: String(year), [kind]: group.name })}`,
+      : browseLink(years, kind, group.name),
     detail: kind === 'partner' ? undefined
       : [...new Set(group.loans.flatMap(loan => kind === 'project' ? [loan.partner, loan.agency] : [loan.partner]))].filter(Boolean).join(', '),
   }))
