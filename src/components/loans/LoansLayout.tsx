@@ -54,7 +54,7 @@ export function YearBar({ years, year, onChange, onSelectAll, children }: YearBa
   return (
     <div className="border-b border-ed-rule bg-ed-paper-2">
       <div className="page-width flex flex-wrap items-center justify-between gap-3 py-4">
-        <YearTabs years={years} year={year} onChange={onChange} onSelectAll={onSelectAll} hideLabel />
+        <YearTabs years={years} year={year} onChange={onChange} onSelectAll={onSelectAll} tabs={7} />
         {children}
       </div>
     </div>
