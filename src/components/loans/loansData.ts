@@ -91,7 +91,14 @@ export function useLoanParams() {
     }
     setParams(next, { replace: 'q' in changes })
   }
-  return [params, update] as const
+  function setValues(name: string, values: string[]) {
+    const next = new URLSearchParams(params)
+    next.delete('page')
+    next.delete(name)
+    values.forEach(value => next.append(name, value))
+    setParams(next)
+  }
+  return [params, update, setValues] as const
 }
 
 export function selectedYear(params: URLSearchParams, years: number[]) {
@@ -126,11 +133,40 @@ export function groupBy(rows: Loan[], names: (loan: Loan) => (string | null)[]):
     .sort((a, b) => b.net - a.net || b.loans.length - a.loans.length || a.name.localeCompare(b.name))
 }
 
+export type GroupKind = 'project' | 'partner' | 'agency' | 'area'
+
+/** Rank groups of loans, each linked to its project page or to its loans. */
+export function groupLoans(rows: Loan[], kind: GroupKind, year: number | 'all') {
+  const groups = groupBy(rows, loan => kind === 'area' ? loan.regions : [loan[kind]])
+  if (kind === 'area') groups.sort((a, b) => b.loans.length - a.loans.length)
+  return groups.map((group, index) => ({
+    ...group,
+    rank: index + 1,
+    title: kind === 'project' ? group.loans[0].title : areaNames[group.name] ?? group.name,
+    href: kind === 'project' ? `/loans/projects/${group.name}`
+      : `/loans/browse?${new URLSearchParams({ year: String(year), [kind]: group.name })}`,
+    detail: kind === 'partner' ? undefined
+      : [...new Set(group.loans.flatMap(loan => kind === 'project' ? [loan.partner, loan.agency] : [loan.partner]))].filter(Boolean).join(', '),
+  }))
+}
+
+/** The ten largest groups, by number of loans or by net commitment, for a ranking chart. */
+export function topTen(groups: (Group & { title: string, href: string })[], byCount: boolean) {
+  return groups
+    .map(group => ({ id: group.name, label: group.title, href: group.href, amount: byCount ? group.loans.length : group.net }))
+    .sort((a, b) => b.amount - a.amount)
+    .slice(0, 10)
+}
+
 /** Format millions of US dollars. */
 export function usd(millions: number | null, digits = 2) {
   if (millions === null) return '—'
   const [value, unit] = millions >= 1000 ? [millions / 1000, 'B'] : [millions, 'M']
   return 'US$' + value.toLocaleString('en-PH', { minimumFractionDigits: digits, maximumFractionDigits: digits }) + unit
+}
+
+export function usdTick(millions: number) {
+  return millions ? usd(millions, 1).replace('.0', '') : '0'
 }
 
 export function formatDate(value: string | null) {

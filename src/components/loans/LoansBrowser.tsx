@@ -1,41 +1,77 @@
+import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Download, Search, X } from 'lucide-react'
+import { ArrowUpDown, BarChart3, Download, FolderKanban, Handshake, Landmark, MapPin, Search, SlidersHorizontal, Table, X } from 'lucide-react'
 import Pagination from '@/components/Pagination'
+import { Button } from '@/components/ui/button'
+import BudgetRanking from '@/components/budget/BudgetRanking'
+import LoanGroupTable from './LoanGroupTable'
 import LoansLayout, { Note, YearBar, YearNote } from './LoansLayout'
 import {
-  areaNames, describe, formatDate, latestLoans, plural, selectedYear, sum, usd, useDescriptions, useLoanParams, useLoans, type Loan,
+  areaNames, describe, formatDate, groupLoans, latestLoans, plural, selectedYear, sum, topTen, usd,
+  useDescriptions, useLoanParams, useLoans, type GroupKind, type Loan,
 } from './loansData'
 
-const description = 'Search development loans by project, place, lender, agency or loan ID.'
-const pageSize = 25
+const pages = {
+  loans: { title: 'Browse loans', view: 'results', description: 'Find loans by project, place, lender, agency or loan ID.' },
+  projects: { title: 'Loan projects', view: 'project', description: 'See which programs and projects the loans pay for. One project can have several loans.' },
+}
 
-const filters = [
-  { name: 'partner', label: 'Lender', all: 'All lenders', values: (loan: Loan) => [loan.partner] },
-  { name: 'agency', label: 'Agency', all: 'All agencies', values: (loan: Loan) => [loan.agency] },
-  { name: 'area', label: 'Area', all: 'All areas', values: (loan: Loan) => loan.regions },
-  { name: 'kind', label: 'Loan type', all: 'All types', values: (loan: Loan) => [loan.kind] },
-  { name: 'status', label: 'Status', all: 'All statuses', values: (loan: Loan) => [loan.status] },
+const views = [
+  { id: 'results', label: 'Loans', icon: Table },
+  { id: 'charts', label: 'Charts', icon: BarChart3 },
+  { id: 'project', label: 'Projects', icon: FolderKanban },
+  { id: 'partner', label: 'Lenders', icon: Handshake },
+  { id: 'agency', label: 'Agencies', icon: Landmark },
+  { id: 'area', label: 'Areas', icon: MapPin },
 ]
 
-const sorts: Record<string, { label: string, compare: (a: Loan, b: Loan) => number }> = {
-  amount: { label: 'Largest amount', compare: (a, b) => (b.net ?? -1) - (a.net ?? -1) },
-  signed: { label: 'Newest signed', compare: (a, b) => (b.signed ?? '').localeCompare(a.signed ?? '') },
-  closing: { label: 'Closing soonest', compare: (a, b) => (closing(a) ?? '9').localeCompare(closing(b) ?? '9') },
-  title: { label: 'Title A–Z', compare: (a, b) => a.title.localeCompare(b.title) },
+const filters: { key: string, label: string, values: (loan: Loan) => (string | null)[] }[] = [
+  { key: 'partner', label: 'Lender', values: loan => [loan.partner] },
+  { key: 'agency', label: 'Agency', values: loan => [loan.agency] },
+  { key: 'area', label: 'Area', values: loan => loan.regions },
+  { key: 'kind', label: 'Loan type', values: loan => [loan.kind] },
+  { key: 'status', label: 'Status', values: loan => [loan.status] },
+]
+
+const columns = [
+  ['loan_id', 'Loan ID'], ['title', 'Title'], ['partner', 'Lender'], ['agency', 'Agency'], ['regions', 'Area'],
+  ['net', 'Net commitment'], ['availed', 'Released'], ['progress', '% released'], ['status', 'Status'], ['kind', 'Type'],
+  ['signed', 'Signed'], ['closing', 'Closing'],
+] as const
+
+type SortField = typeof columns[number][0]
+const numeric: SortField[] = ['net', 'availed', 'progress']
+
+const statusStyles: Record<string, string> = {
+  Closed: 'bg-green-100 text-green-800',
+  'Fully availed': 'bg-green-100 text-green-800',
+  Ongoing: 'bg-ed-navy-tint text-blue-800',
+  New: 'bg-yellow-100 text-yellow-800',
 }
 
-function closing(loan: Loan) {
-  return loan.revised_closing ?? loan.closing
+const textSort = new Intl.Collator('en-PH', { numeric: true, sensitivity: 'base' })
+const optionName = (value: string) => areaNames[value] ?? value
+
+function fieldValue(loan: Loan, field: SortField) {
+  if (field === 'progress') return loan.availed !== null && loan.net ? 100 * loan.availed / loan.net : null
+  if (field === 'closing') return loan.revised_closing ?? loan.closing
+  if (field === 'regions') return loan.regions.join(', ')
+  return loan[field]
 }
 
-function downloadCsv(rows: Loan[], name: string) {
-  const fields = ['year', 'loan_id', 'title', 'partner', 'agency', 'kind', 'status', 'regions', 'signed', 'effective', 'closing', 'revised_closing', 'net', 'availed'] as const
-  const header = fields.map(field => field === 'net' ? 'net_commitment_usd_m' : field === 'availed' ? 'availed_usd_m' : field)
-  const lines = rows.map(row => fields.map(field => {
-    const value = row[field]
-    return `"${String(Array.isArray(value) ? value.join('; ') : value ?? '').replace(/"/g, '""')}"`
-  }).join(','))
-  const url = URL.createObjectURL(new Blob(['\ufeff' + [header.join(','), ...lines].join('\n')], { type: 'text/csv;charset=utf-8' }))
+function compare(field: SortField, descending: boolean) {
+  return (a: Loan, b: Loan) => {
+    const [first, second] = [fieldValue(a, field), fieldValue(b, field)]
+    // Loans without a value stay last in both directions.
+    if (first === null || first === '') return second === null || second === '' ? 0 : 1
+    if (second === null || second === '') return -1
+    const order = typeof first === 'number' ? first - Number(second) : textSort.compare(first, String(second))
+    return descending ? -order : order
+  }
+}
+
+function save(content: string, type: string, name: string) {
+  const url = URL.createObjectURL(new Blob([content], { type }))
   const link = document.createElement('a')
   link.href = url
   link.download = name
@@ -43,149 +79,308 @@ function downloadCsv(rows: Loan[], name: string) {
   URL.revokeObjectURL(url)
 }
 
-export default function LoansBrowser() {
+function exportRows(rows: Loan[]) {
+  return rows.map(({ net, availed, year, loan_id, title, partner, agency, kind, status, regions, signed, effective, closing, revised_closing }) => ({
+    year, loan_id, title, partner, agency, kind, status, regions, signed, effective, closing, revised_closing,
+    net_commitment_usd_m: net, availed_usd_m: availed,
+  }))
+}
+
+function toCsv(rows: Loan[]) {
+  const data = exportRows(rows)
+  const cell = (value: unknown) => `"${String(Array.isArray(value) ? value.join('; ') : value ?? '').replace(/"/g, '""')}"`
+  return '\ufeff' + [Object.keys(data[0]).join(','), ...data.map(row => Object.values(row).map(cell).join(','))].join('\n')
+}
+
+export default function LoansBrowser({ page: pageName = 'loans' }: { page?: keyof typeof pages }) {
+  const { title, description, view: defaultView } = pages[pageName]
   const { data, failed } = useLoans()
   const descriptions = useDescriptions()
-  const [params, update] = useLoanParams()
-  if (!data) return <LoansLayout title="Browse loans" description={description} failed={failed} loading />
+  const [params, update, setValues] = useLoanParams()
+  const [showFilters, setShowFilters] = useState(() => window.matchMedia('(min-width: 1024px)').matches)
+  const [rowsPerPage, setRowsPerPage] = useState(20)
+  const [sort, setSort] = useState<{ field: SortField, descending: boolean }>({ field: 'net', descending: true })
+  const resultsRef = useRef<HTMLDivElement>(null)
+  if (!data) return <LoansLayout title={title} description={description} failed={failed} loading />
 
   const year = params.get('year') === 'all' ? 'all' : selectedYear(params, data.years)
   const inYear = year === 'all' ? latestLoans(data.loans) : data.loans.filter(loan => loan.year === year)
   const query = params.get('q') ?? ''
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-  const sort = sorts[params.get('sort') ?? ''] ? params.get('sort')! : 'amount'
-  const active = filters.filter(({ name }) => params.get(name))
+  const view = views.find(({ id }) => id === params.get('view'))?.id ?? defaultView
+  const groups = filters.map(filter => {
+    const selected = params.getAll(filter.key)
+    const choices = [...new Set([...inYear.flatMap(filter.values), ...selected])].filter((value): value is string => Boolean(value))
+    const order = Object.keys(areaNames)
+    choices.sort((a, b) => filter.key === 'area' ? order.indexOf(a) - order.indexOf(b) : textSort.compare(a, b))
+    return { ...filter, selected, choices }
+  })
+  const active = groups.filter(group => group.selected.length)
 
   const rows = inYear.filter(loan => {
-    if (active.some(({ name, values }) => !values(loan).includes(params.get(name)!))) return false
+    if (active.some(({ values, selected }) => !values(loan).some(value => value && selected.includes(value)))) return false
     if (!words.length) return true
-    const text = [loan.title, loan.loan_id, loan.partner, loan.agency, ...loan.regions.map(area => areaNames[area]), describe(descriptions, loan)]
+    const text = [loan.title, loan.loan_id, loan.partner, loan.agency, ...loan.regions.map(optionName), describe(descriptions, loan)]
       .join(' ').toLowerCase()
     return words.every(word => text.includes(word))
-  }).sort(sorts[sort].compare)
+  }).sort(compare(sort.field, sort.descending))
 
-  const pages = Math.ceil(rows.length / pageSize)
-  const page = Math.max(1, Math.min(pages, Math.floor(Number(params.get('page'))) || 1))
-  const start = (page - 1) * pageSize
   const total = sum(rows)
-  const showAvailed = rows.some(loan => loan.availed !== null)
-  const clear = () => update({ q: '', ...Object.fromEntries(filters.map(({ name }) => [name, ''])) })
+  // Progress covers only the loans whose list states a released amount.
+  const measured = rows.filter(loan => loan.availed !== null)
+  const released = 100 * measured.reduce((amount, loan) => amount + loan.availed!, 0) / sum(measured)
+  const grouped = view === 'results' || view === 'charts' ? undefined : groupLoans(rows, view as GroupKind, year)
+  const count = (grouped ?? rows).length
+  const pageCount = Math.ceil(count / rowsPerPage)
+  const page = Math.max(1, Math.min(pageCount, Math.floor(Number(params.get('page'))) || 1))
+  const start = (page - 1) * rowsPerPage
+  const shareOf = view === 'area' || !total ? { loans: rows.length } : { net: total }
+  const chart = (kind: GroupKind, plural_: string) => {
+    const items = groupLoans(rows, kind, year)
+    const byCount = kind === 'area' || !total
+    return (
+      <BudgetRanking
+        title={`${items.length > 10 ? 'Top 10 ' + plural_ : plural_[0].toUpperCase() + plural_.slice(1)} by ${byCount ? 'number of loans' : 'net commitment'}`}
+        items={topTen(items, byCount)}
+        format={byCount ? amount => plural(amount, 'loan') : usd}
+      />
+    )
+  }
 
   return (
-    <LoansLayout title="Browse loans" description={description} year={year}>
+    <LoansLayout title={title} description={description} year={year}>
       <YearBar years={data.years} year={year} allYears onChange={value => update({ year: value })}>
-        <label className="relative w-full md:max-w-md">
-          <Search size={18} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ed-ink-2" aria-hidden="true" />
-          <input
-            type="search"
-            aria-label="Search loans"
-            placeholder="Search loans, places or agencies"
-            value={query}
-            onChange={event => update({ q: event.target.value })}
-            className="h-11 w-full border border-ed-rule-strong bg-white pr-3 pl-10 text-base sm:text-sm"
-          />
-        </label>
+        {year === 'all' && <p className="text-sm text-ed-ink-2">Each loan appears once, as in the last list that includes it.</p>}
       </YearBar>
       <main className="page-width flex-1 py-6">
-        <div className="grid grid-cols-2 gap-3 border border-ed-rule bg-ed-paper-2 p-4 md:grid-cols-3 xl:grid-cols-6">
-          {filters.map(({ name, label, all, values }) => {
-            const selected = params.get(name) ?? ''
-            const options = [...new Set([...inYear.flatMap(values), selected])].filter((value): value is string => Boolean(value))
-            if (name === 'area') {
-              const order = Object.keys(areaNames)
-              options.sort((a, b) => order.indexOf(a) - order.indexOf(b))
-            } else options.sort((a, b) => a.localeCompare(b))
-            return (
-              <label key={name} className="min-w-0 text-xs font-medium">
-                {label}
-                <select
-                  value={selected}
-                  disabled={!options.length}
-                  onChange={event => update({ [name]: event.target.value })}
-                  className="mt-1 h-10 w-full border border-ed-rule-strong bg-white px-2 text-sm font-normal disabled:bg-ed-paper-3 disabled:text-ed-ink-2"
-                >
-                  <option value="">{options.length ? all : 'Not in this list'}</option>
-                  {options.map(option => <option key={option} value={option}>{areaNames[option] ?? option}</option>)}
-                </select>
-              </label>
-            )
-          })}
-          <label className="min-w-0 text-xs font-medium">
-            Sort by
-            <select
-              value={sort}
-              onChange={event => update({ sort: event.target.value })}
-              className="mt-1 h-10 w-full border border-ed-rule-strong bg-white px-2 text-sm font-normal"
+        <section aria-label="Loan search" className="mb-5 border border-ed-rule bg-ed-paper-2 p-3 sm:p-4">
+          <div className="flex items-center gap-2 sm:gap-3">
+            <div className="relative min-w-0 flex-1">
+              <Search className="absolute top-1/2 left-3 size-5 -translate-y-1/2 text-ed-ink-2" aria-hidden="true" />
+              <input
+                type="search"
+                aria-label="Search loans"
+                placeholder="Search loans, places or agencies"
+                value={query}
+                onChange={event => update({ q: event.target.value })}
+                className="input pl-10 sm:text-sm"
+              />
+            </div>
+            <Button
+              variant={showFilters ? 'default' : 'outline'}
+              aria-expanded={showFilters}
+              onClick={() => setShowFilters(!showFilters)}
+              className="h-11 max-sm:px-2"
             >
-              {Object.entries(sorts).map(([value, { label }]) => <option key={value} value={value}>{label}</option>)}
-            </select>
-          </label>
-        </div>
-
-        <div className="my-4 flex flex-wrap items-center justify-between gap-3 text-sm">
-          <p role="status">
-            {rows.length ? <>Showing <strong>{start + 1}–{Math.min(start + pageSize, rows.length)}</strong> of {plural(rows.length, 'loan')}{total > 0 && year !== 'all' && <> worth <strong>{usd(total)}</strong></>}</>
-              : 'No matching loans. Try another word, filter or year.'}
-          </p>
-          <div className="flex gap-2">
-            {(query || active.length > 0) && (
-              <button className="btn btn-outline min-h-10 gap-2 px-3" onClick={clear}><X size={16} aria-hidden="true" /> Clear</button>
-            )}
-            <button className="btn btn-outline min-h-10 gap-2 px-3" disabled={!rows.length} onClick={() => downloadCsv(rows, `oda-loans-${year}.csv`)}>
-              <Download size={16} aria-hidden="true" /> Download CSV
-            </button>
+              <SlidersHorizontal className="size-4" />
+              <span><span className="hidden sm:inline">{showFilters ? 'Hide ' : 'Show '}</span>Filters</span>
+            </Button>
           </div>
-        </div>
-        <div className="mb-4 space-y-2">
-          <YearNote year={year} />
-          {year === 'all' && <Note>Each loan appears once, with the figures from the last yearly list that includes it.</Note>}
-        </div>
 
-        {rows.length > 0 && (
-          <div className="border border-ed-rule">
-            <table className="w-full text-sm tabular-nums">
-              <thead className="bg-ed-paper-2 text-left max-md:sr-only">
-                <tr>
-                  <th scope="col" className="px-4 py-3">Loan</th>
-                  <th scope="col" className="px-4 py-3">Lender</th>
-                  <th scope="col" className="px-4 py-3">Agency</th>
-                  <th scope="col" className="px-4 py-3 max-lg:hidden">Area</th>
-                  <th scope="col" className="px-4 py-3 max-xl:hidden">Signed</th>
-                  <th scope="col" className="px-4 py-3 max-xl:hidden">Closing</th>
-                  <th scope="col" className="px-4 py-3 text-right">Net commitment</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-ed-rule">
-                {rows.slice(start, start + pageSize).map((loan, index) => (
-                  <tr key={start + index} className="align-top hover:bg-ed-paper-2 max-md:grid max-md:gap-1 max-md:p-4">
-                    <th scope="row" className="text-left font-medium wrap-anywhere max-md:pb-1 md:w-2/5 md:px-4 md:py-3">
-                      <Link to={`/loans/projects/${loan.project}`} className="text-ed-navy hover:underline">{loan.title}</Link>
-                      <span className="mt-1 block text-xs font-normal text-ed-ink-2">
-                        {[loan.loan_id || 'No ID printed', loan.kind && `${loan.kind} loan`, loan.status, year === 'all' && `Last listed ${loan.year}`].filter(Boolean).join(' · ')}
-                      </span>
-                    </th>
-                    <td className="max-md:text-right md:px-4 md:py-3"><span className="float-left text-ed-ink-2 md:hidden">Lender</span>{loan.partner}</td>
-                    <td className="max-md:text-right md:px-4 md:py-3"><span className="float-left text-ed-ink-2 md:hidden">Agency</span>{loan.agency ?? '—'}</td>
-                    <td className="max-md:text-right md:max-lg:hidden md:px-4 md:py-3"><span className="float-left text-ed-ink-2 md:hidden">Area</span>{loan.regions.join(', ') || '—'}</td>
-                    <td className="whitespace-nowrap max-xl:hidden md:px-4 md:py-3">{formatDate(loan.signed)}</td>
-                    <td className="whitespace-nowrap max-xl:hidden md:px-4 md:py-3">{formatDate(closing(loan))}</td>
-                    <td className="text-right md:px-4 md:py-3">
-                      <span className="float-left text-ed-ink-2 md:hidden">Net commitment</span>
-                      <strong className="whitespace-nowrap">{usd(loan.net)}</strong>
-                      {showAvailed && loan.availed !== null && loan.net !== null && loan.net > 0 && (
-                        <span className="block text-xs text-ed-ink-2">{Math.round(loan.availed / loan.net * 100)}% released</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        <Pagination page={page} pages={pages} onChange={next => {
-          update({ page: String(next) })
-          window.scrollTo({ top: 0 })
-        }} />
+          {showFilters && (
+            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1.4fr_0.8fr_0.8fr]">
+              {groups.map(({ key, label, choices, selected }) => {
+                const all = choices.length > 0 && choices.every(choice => selected.includes(choice))
+                return (
+                  <fieldset key={key} className="min-w-0">
+                    <legend className="flex w-full items-center justify-between gap-1 pb-1">
+                      <span className="eyebrow">{label}</span>
+                      <button
+                        onClick={() => setValues(key, all ? [] : choices)}
+                        disabled={!choices.length}
+                        aria-label={`${all ? 'Clear all' : 'Select all'}: ${label}`}
+                        className="min-h-6 text-xs font-medium text-ed-navy hover:underline disabled:invisible"
+                      >
+                        {all ? 'Clear all' : 'Select all'}
+                      </button>
+                    </legend>
+                    <div className="h-36 overflow-y-auto border border-ed-rule-strong bg-white">
+                      {choices.map(choice => (
+                        <label key={choice} title={optionName(choice)} className="flex min-h-7 cursor-pointer items-center gap-2 px-2 py-1 text-[13px] leading-5 hover:bg-ed-paper-2">
+                          <input
+                            type="checkbox"
+                            checked={selected.includes(choice)}
+                            onChange={event => setValues(key, event.target.checked
+                              ? [...selected, choice]
+                              : selected.filter(item => item !== choice))}
+                            className="size-3.5 shrink-0"
+                          />
+                          <span className="truncate">{optionName(choice)}</span>
+                        </label>
+                      ))}
+                      {!choices.length && <p className="p-2 text-[13px] text-ed-ink-2">Not in the {year} list</p>}
+                    </div>
+                  </fieldset>
+                )
+              })}
+            </div>
+          )}
+
+          {active.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {active.map(({ key, selected }) => selected.map(value => (
+                <button
+                  key={`${key}:${value}`}
+                  aria-label={`Remove ${optionName(value)}`}
+                  onClick={() => setValues(key, selected.filter(item => item !== value))}
+                  className="inline-flex max-w-full items-center gap-2 border border-ed-rule-strong bg-white px-2 py-1 text-xs text-ed-navy-ink hover:border-ed-navy"
+                >
+                  <span className="truncate">{optionName(value)}</span>
+                  <X className="size-4 shrink-0" />
+                </button>
+              )))}
+            </div>
+          )}
+        </section>
+
+        <div ref={resultsRef} className="scroll-mt-40">
+          {rows.length === 0 ? (
+            <div className="border border-ed-rule p-8 text-center" role="status">
+              <h2 className="text-xl font-semibold">No loans found</h2>
+              <p className="mt-2 text-sm text-ed-ink-2">Try a different search term or year, or remove a filter.</p>
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3 border border-ed-rule bg-white">
+                <div role="group" aria-label="Loan view" className="flex min-w-0 overflow-x-auto max-sm:w-full max-sm:justify-between">
+                  {views.map(({ id, label, icon: Icon }) => (
+                    <button
+                      key={id}
+                      aria-pressed={id === view}
+                      onClick={() => update({ view: id === defaultView ? '' : id })}
+                      className="flex min-h-12 items-center gap-2 border-b-2 border-transparent px-3 text-sm max-sm:flex-col max-sm:justify-center max-sm:gap-1 max-sm:px-1 max-sm:text-[11px] font-medium hover:bg-ed-paper-2 aria-pressed:border-ed-navy aria-pressed:bg-ed-navy-tint aria-pressed:text-ed-navy xl:px-4"
+                    >
+                      <Icon className="size-4 shrink-0" aria-hidden="true" />
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-2 px-3 max-lg:pb-3 lg:py-1">
+                  {view !== 'charts' && (
+                    <select
+                      aria-label="Rows per page"
+                      value={rowsPerPage}
+                      onChange={event => {
+                        setRowsPerPage(Number(event.target.value))
+                        update({ page: '' })
+                      }}
+                      className="h-9 border border-ed-rule-strong bg-white px-2 text-sm"
+                    >
+                      {[10, 20, 50, 100].map(size => <option key={size} value={size}>{size} rows</option>)}
+                    </select>
+                  )}
+                  <Button variant="outline" size="sm" onClick={() => save(JSON.stringify(exportRows(rows), null, 2), 'application/json', `oda-loans-${year}.json`)}>
+                    <Download className="size-4" />JSON
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={() => save(toCsv(rows), 'text/csv;charset=utf-8', `oda-loans-${year}.csv`)}>
+                    <Download className="size-4" />CSV
+                  </Button>
+                </div>
+              </div>
+
+              <div role="status" className="flex flex-wrap items-center gap-x-5 gap-y-2 py-4 text-[13px] text-ed-ink-2">
+                <span><strong>{rows.length.toLocaleString('en-PH')}</strong> {rows.length === 1 ? 'loan' : 'loans'}</span>
+                <span><strong>{new Set(rows.map(loan => loan.project)).size}</strong> projects</span>
+                {total > 0 && year !== 'all' && <span><strong>{usd(total)}</strong> net commitment</span>}
+                {measured.length > 0 && year !== 'all' && <span><strong>{released.toFixed(1)}%</strong> released</span>}
+              </div>
+              <div className="mb-4 space-y-2 empty:hidden">
+                <YearNote year={year} />
+                {view === 'area' && <Note>A loan that covers several regions counts in full in each one, so do not add the areas together.</Note>}
+              </div>
+
+              {view === 'charts' && (
+                <div className="grid gap-5 lg:grid-cols-2">
+                  {chart('project', 'projects')}
+                  {chart('partner', 'lenders')}
+                  {chart('agency', 'agencies')}
+                  {chart('area', 'areas')}
+                </div>
+              )}
+
+              {grouped && (grouped.length ? (
+                <div className="border border-ed-rule">
+                  <LoanGroupTable
+                    label={{ project: 'Project', partner: 'Lender', agency: 'Agency', area: 'Area' }[view as GroupKind]}
+                    groups={grouped.slice(start, start + rowsPerPage)}
+                    shareOf={shareOf}
+                    amountLabel={view === 'area' ? 'Total of these loans' : undefined}
+                  />
+                </div>
+              ) : <p className="text-sm">The source does not state this for these loans.</p>)}
+
+              {view === 'results' && (
+                <div className="overflow-x-auto border border-ed-rule" role="region" aria-label="Loan results" tabIndex={0}>
+                  <table className="min-w-full text-[13px] tabular-nums">
+                    <thead>
+                      <tr>
+                        {columns.map(([field, label]) => (
+                          <th
+                            key={field}
+                            scope="col"
+                            aria-sort={sort.field === field ? (sort.descending ? 'descending' : 'ascending') : undefined}
+                            className={`${numeric.includes(field) ? 'text-right' : 'text-left'} ${field === 'loan_id' ? 'left-0 z-10 bg-ed-paper-2 sm:sticky' : ''}`}
+                          >
+                            <button
+                              onClick={() => {
+                                setSort({ field, descending: sort.field === field ? !sort.descending : numeric.includes(field) })
+                                update({ page: '' })
+                              }}
+                              className="inline-flex items-center gap-1 px-3 py-3 uppercase whitespace-nowrap hover:text-ed-navy"
+                            >
+                              {label}
+                              {sort.field === field ? (sort.descending ? '↓' : '↑') : <ArrowUpDown className="size-3" />}
+                            </button>
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-ed-rule bg-white">
+                      {rows.slice(start, start + rowsPerPage).map((loan, index) => {
+                        const progress = fieldValue(loan, 'progress')
+                        const areas = loan.regions.map(optionName).join(', ')
+                        const browse = (key: string, value: string) => `/loans/browse?${new URLSearchParams({ year: String(year), [key]: value })}`
+                        return (
+                          <tr key={start + index} className="hover:bg-ed-paper-2">
+                            <td className="left-0 border-r border-ed-rule bg-white px-3 py-3 font-mono whitespace-nowrap text-ed-navy sm:sticky">
+                              <Link to={`/loans/projects/${loan.project}`} className="hover:underline">{loan.loan_id || 'No ID'}</Link>
+                            </td>
+                            <td className="px-3 py-2">
+                              <Link to={`/loans/projects/${loan.project}`} className="line-clamp-2 w-48 hover:underline lg:w-72" title={loan.title}>{loan.title}</Link>
+                              {year === 'all' && <span className="text-xs text-ed-ink-2">Last listed {loan.year}</span>}
+                            </td>
+                            <td className="px-3 py-2 whitespace-nowrap">
+                              <Link to={browse('partner', loan.partner)} className="text-ed-navy hover:underline">{loan.partner}</Link>
+                            </td>
+                            <td className="px-3 py-2 whitespace-nowrap">
+                              {loan.agency ? <Link to={browse('agency', loan.agency)} className="text-ed-navy hover:underline">{loan.agency}</Link> : '—'}
+                            </td>
+                            <td className="px-3 py-2"><span className="block max-w-36 truncate" title={areas}>{loan.regions.join(', ') || '—'}</span></td>
+                            <td className="px-3 py-2 text-right font-semibold whitespace-nowrap">{usd(loan.net)}</td>
+                            <td className="px-3 py-2 text-right whitespace-nowrap">{usd(loan.availed)}</td>
+                            <td className="px-3 py-2 text-right whitespace-nowrap">{typeof progress === 'number' ? progress.toFixed(1) + '%' : '—'}</td>
+                            <td className="px-3 py-2 whitespace-nowrap">
+                              {loan.status ? <span className={`inline-flex px-2 py-0.5 text-xs font-medium ${statusStyles[loan.status] ?? 'bg-gray-100 text-gray-800'}`}>{loan.status}</span> : '—'}
+                            </td>
+                            <td className="px-3 py-2 whitespace-nowrap">{loan.kind ?? '—'}</td>
+                            <td className="px-3 py-2 whitespace-nowrap">{formatDate(loan.signed)}</td>
+                            <td className="px-3 py-2 whitespace-nowrap">{formatDate(loan.revised_closing ?? loan.closing)}</td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {view !== 'charts' && (
+                <Pagination page={page} pages={pageCount} onChange={next => {
+                  update({ page: String(next) })
+                  resultsRef.current?.scrollIntoView()
+                }} />
+              )}
+            </>
+          )}
+        </div>
       </main>
     </LoansLayout>
   )
