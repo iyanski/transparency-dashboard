@@ -54,7 +54,7 @@ export function YearBar({ years, year, onChange, onSelectAll, children }: YearBa
   return (
     <div className="border-b border-ed-rule bg-ed-paper-2">
       <div className="page-width flex flex-wrap items-center justify-between gap-3 py-4">
-        <YearTabs years={years} year={year} onChange={onChange} onSelectAll={onSelectAll} />
+        <YearTabs years={years} year={year} onChange={onChange} onSelectAll={onSelectAll} hideLabel />
         {children}
       </div>
     </div>
@@ -121,7 +121,7 @@ export function LoansTrend({ totals, year, onSelect }: LoansTrendProps) {
       format={usd}
       formatAxis={usdTick}
       valueLabel="Net commitment"
-      onYearSelect={value => { if (totals.some(row => row.year === value && row.listed)) onSelect(value) }}
+      onYearSelect={onSelect}
       footer={
         <p className="border-t border-ed-rule px-4 py-3 text-xs text-ed-ink-2 lg:px-5">
           A loan counts in every year it stays active, so do not add years together. The reports for 2001 to 2005 and

@@ -32,7 +32,14 @@ export interface YearTotal {
 }
 
 type LoanFile = { metadata: { fields: (keyof Loan)[] }, data: unknown[][] }
-type LoanData = { loans: Loan[], totals: YearTotal[], years: number[] }
+type LoanData = {
+  loans: Loan[]
+  totals: YearTotal[]
+  /** Every year with a report, newest first. */
+  years: number[]
+  /** The years whose report lists its loans. */
+  listedYears: number[]
+}
 
 async function get<T>(file: string): Promise<T> {
   const response = await fetch('/data/oda/' + file)
@@ -49,7 +56,8 @@ async function load(): Promise<LoanData> {
   return {
     loans: file.data.map(row => Object.fromEntries(fields.map((field, i) => [field, row[i]])) as unknown as Loan),
     totals: totals.data,
-    years: totals.data.filter(row => row.listed).map(row => row.year).reverse(),
+    years: totals.data.map(row => row.year).reverse(),
+    listedYears: totals.data.filter(row => row.listed).map(row => row.year).reverse(),
   }
 }
 

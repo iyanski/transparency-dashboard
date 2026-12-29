@@ -41,7 +41,7 @@ export default function LoanRegionsPage() {
         {/* Earlier lists name no areas; only the few loans that stayed active until later lists have one. */}
         {located <= loans.length / 2 ? (
           <p role="status">
-            The {year} list does not say which regions its loans cover. Regions are available from 2019.{' '}
+            {loans.length ? `The ${year} list does not say which regions its loans cover.` : `The ${year} report has no loan list.`} Regions are available from 2019.{' '}
             <button className="font-semibold text-ed-navy hover:underline" onClick={() => update({ year: '' })}>Open {data.years[0]}</button>
           </p>
         ) : (

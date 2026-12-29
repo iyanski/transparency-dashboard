@@ -104,7 +104,7 @@ export default function LoansBrowser({ page: pageName = 'loans' }: { page?: keyo
   const resultsRef = useRef<HTMLDivElement>(null)
   if (!data) return <LoansLayout title={title} description={description} failed={failed} loading />
 
-  const years = data.years.filter(year => params.getAll('year').includes(String(year)))
+  const years = data.listedYears.filter(year => params.getAll('year').includes(String(year)))
   // A loan is listed in every year it stays active, so count it once, from the latest year chosen.
   const inYears = latestLoans(years.length ? data.loans.filter(loan => years.includes(loan.year)) : data.loans)
   const query = params.get('q') ?? ''
@@ -179,13 +179,15 @@ export default function LoansBrowser({ page: pageName = 'loans' }: { page?: keyo
           {showFilters && (
             <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-[0.8fr_0.9fr_0.9fr_1.4fr_1fr_1fr]">
               {groups.map(({ key, label, choices, selected }) => {
-                const all = choices.length > 0 && choices.every(choice => selected.includes(choice))
+                // Years without a loan list are shown but cannot be chosen.
+                const available = key === 'year' ? data.listedYears.map(String) : choices
+                const all = available.length > 0 && available.every(choice => selected.includes(choice))
                 return (
                   <fieldset key={key} className="min-w-0">
                     <legend className="flex w-full items-center justify-between gap-1 pb-1">
                       <span className="eyebrow">{label}</span>
                       <button
-                        onClick={() => setValues(key, all ? [] : choices)}
+                        onClick={() => setValues(key, all ? [] : available)}
                         disabled={!choices.length}
                         aria-label={`${all ? 'Clear all' : 'Select all'}: ${label}`}
                         className="min-h-6 text-xs font-medium text-ed-navy hover:underline disabled:invisible"
@@ -195,16 +197,21 @@ export default function LoansBrowser({ page: pageName = 'loans' }: { page?: keyo
                     </legend>
                     <div className="h-36 overflow-y-auto border border-ed-rule-strong bg-white">
                       {choices.map(choice => (
-                        <label key={choice} title={optionName(choice)} className="flex min-h-7 cursor-pointer items-center gap-2 px-2 py-1 text-[13px] leading-5 hover:bg-ed-paper-2">
+                        <label
+                          key={choice}
+                          title={available.includes(choice) ? optionName(choice) : `The ${choice} report has no loan list`}
+                          className="flex min-h-7 cursor-pointer items-center gap-2 px-2 py-1 text-[13px] leading-5 hover:bg-ed-paper-2 has-disabled:cursor-not-allowed has-disabled:text-ed-ink-2 has-disabled:opacity-60"
+                        >
                           <input
                             type="checkbox"
+                            disabled={!available.includes(choice)}
                             checked={selected.includes(choice)}
                             onChange={event => setValues(key, event.target.checked
                               ? [...selected, choice]
                               : selected.filter(item => item !== choice))}
                             className="size-3.5 shrink-0"
                           />
-                          <span className="truncate">{optionName(choice)}</span>
+                          <span className="truncate">{optionName(choice)}{!available.includes(choice) && ' (no list)'}</span>
                         </label>
                       ))}
                       {!choices.length && <p className="p-2 text-[13px] text-ed-ink-2">Not in {years.length === 1 ? `the ${years[0]} list` : 'these lists'}</p>}
