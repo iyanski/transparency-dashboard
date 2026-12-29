@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowRight, Building2, FileText, HardHat, Landmark, Loader2, MapPin, Search, Users, X } from 'lucide-react'
+import { ArrowRight, Building2, FileText, HandCoins, HardHat, Landmark, Loader2, MapPin, Search, Users, X } from 'lucide-react'
 import { displayRecord } from '@/lib/utils'
+import { getDescriptions, getLoans, latestLoans, searchLoans } from '@/components/loans/loansData'
 import { searchIndex, budgetIndex, dpwhIndex, awardeesIndex, areasIndex, organizationsIndex } from '@/lib/meilisearch'
 
 const indices = [
@@ -13,8 +14,26 @@ const indices = [
   { index: areasIndex, label: 'Location', path: '/locations', icon: MapPin },
 ] as const
 
+/** Loans are few enough to search in the browser, so they have no MeiliSearch index. */
+async function lookupLoans(query: string) {
+  const [{ loans }, descriptions] = await Promise.all([getLoans(), getDescriptions()])
+  const matches = searchLoans(latestLoans(loans), query, descriptions)
+  // Loans named after the search come before loans that only mention it.
+  const named = new Set(searchLoans(matches, query).map(loan => loan.project))
+  matches.sort((a, b) => Number(named.has(b.project)) - Number(named.has(a.project)) || (b.net ?? 0) - (a.net ?? 0))
+  const projects = matches.filter((loan, index) => index === matches.findIndex(other => other.project === loan.project))
+  return {
+    count: matches.length,
+    url: '/loans/browse?q=' + encodeURIComponent(query),
+    results: projects.slice(0, 2).map(loan => ({
+      label: 'Loan', icon: HandCoins, title: loan.title, detail: loan.partner, url: '/loans/projects/' + loan.project,
+    })),
+  }
+}
+
 async function lookup(query: string) {
   const keyword = encodeURIComponent(query)
+  const loanSearch = lookupLoans(query).catch(() => undefined)
   const groups = await Promise.allSettled(indices.map(async ({ index, label, icon, path }) => {
     const { hits, estimatedTotalHits } = await index.search(query, { limit: 2 })
     const url = path + '?q=' + keyword
@@ -37,12 +56,18 @@ async function lookup(query: string) {
 
   // Enter searches the record index with the most matches. Directory suggestions
   // are separate destinations and should only be opened by explicit selection.
-  const best = groups.slice(0, 3).flatMap(group => group.status === 'fulfilled' ? [group.value] : [])
-    .sort((a, b) => b.count - a.count)[0]
+  const records: { count: number, url: string }[] = groups.slice(0, 3).flatMap(group => group.status === 'fulfilled' ? [group.value] : [])
+  const loans = await loanSearch
+  if (loans?.count) records.push(loans)
+  const best = records.sort((a, b) => b.count - a.count)[0]
   return {
     query,
     url: best?.url ?? '/procurement?q=' + keyword,
-    results: groups.flatMap(group => group.status === 'fulfilled' ? group.value.results : []),
+    results: [
+      ...groups.slice(0, 3).flatMap(group => group.status === 'fulfilled' ? group.value.results : []),
+      ...loans?.results ?? [],
+      ...groups.slice(3).flatMap(group => group.status === 'fulfilled' ? group.value.results : []),
+    ],
     unavailable: !best,
   }
 }
@@ -108,7 +133,7 @@ export default function RecordSearch() {
           <Search size={21} className="ml-4 shrink-0 text-gray-500 max-sm:hidden" aria-hidden />
           <input
             ref={input}
-            aria-label="Search contracts, budget items, and infrastructure projects"
+            aria-label="Search contracts, budget items, infrastructure projects, and loans"
             role="combobox"
             aria-autocomplete="list"
             aria-controls={visible ? 'record-options' : undefined}
@@ -133,7 +158,7 @@ export default function RecordSearch() {
                 setSelected(event.key === 'ArrowDown' ? (selected === last ? 0 : selected + 1) : (selected <= 0 ? last : selected - 1))
               }
             }}
-            placeholder="Search contracts, budgets, or projects"
+            placeholder="Search contracts, budgets, projects, or loans"
             className="h-12 min-w-0 flex-1 px-3 text-base max-lg:placeholder:text-transparent! outline-none! focus-visible:shadow-none! sm:h-14 sm:text-[17px]"
           />
           {!value && <span aria-hidden className="pointer-events-none absolute left-3 text-base text-gray-500 sm:left-12 lg:hidden">Search records</span>}

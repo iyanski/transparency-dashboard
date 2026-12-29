@@ -78,8 +78,8 @@ function useCached<T>(request: () => Promise<T>) {
 }
 
 // Each file is fetched once per visit. A failed request can be tried again.
-const getLoans = () => loans ??= load().catch(error => { loans = undefined; throw error })
-const getDescriptions = () => descriptions ??= get<{ data: Record<string, string> }>('descriptions.json')
+export const getLoans = () => loans ??= load().catch(error => { loans = undefined; throw error })
+export const getDescriptions = () => descriptions ??= get<{ data: Record<string, string> }>('descriptions.json')
   .then(file => file.data)
   .catch(error => { descriptions = undefined; throw error })
 
@@ -122,6 +122,16 @@ export function latestLoans(all: Loan[]) {
     if ((latest.get(id)?.year ?? 0) <= loan.year) latest.set(id, loan)
   }
   return [...latest.values()]
+}
+
+/** Loans that contain every word of a search, in their title, ID, lender, agency, regions or description. */
+export function searchLoans(rows: Loan[], query: string, descriptions?: Record<string, string>) {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  return rows.filter(loan => {
+    const text = [loan.title, loan.loan_id, loan.partner, loan.agency, ...loan.regions.map(region => areaNames[region] ?? region), describe(descriptions, loan)]
+      .join(' ').toLowerCase()
+    return words.every(word => text.includes(word))
+  })
 }
 
 export function sum(rows: Loan[]) {

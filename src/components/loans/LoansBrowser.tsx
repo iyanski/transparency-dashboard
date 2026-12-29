@@ -7,7 +7,7 @@ import BudgetRanking from '@/components/budget/BudgetRanking'
 import LoanGroupTable from './LoanGroupTable'
 import LoansLayout, { Note, YearNote } from './LoansLayout'
 import {
-  areaNames, describe, formatDate, groupLoans, latestLoans, plural, releasedFrom, sum, topTen, usd,
+  areaNames, formatDate, groupLoans, latestLoans, plural, releasedFrom, searchLoans, sum, topTen, usd,
   useDescriptions, useLoanParams, useLoans, type GroupKind, type Loan,
 } from './loansData'
 
@@ -108,7 +108,6 @@ export default function LoansBrowser({ page: pageName = 'loans' }: { page?: keyo
   // A loan is listed in every year it stays active, so count it once, from the latest year chosen.
   const inYears = latestLoans(years.length ? data.loans.filter(loan => years.includes(loan.year)) : data.loans)
   const query = params.get('q') ?? ''
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
   const view = views.find(({ id }) => id === params.get('view'))?.id ?? defaultView
   const groups = filters.map(filter => {
     if (filter.key === 'year') return { ...filter, selected: years.map(String), choices: data.years.map(String) }
@@ -120,13 +119,9 @@ export default function LoansBrowser({ page: pageName = 'loans' }: { page?: keyo
   })
   const active = groups.filter(group => group.selected.length)
 
-  const rows = inYears.filter(loan => {
-    if (active.some(({ key, values, selected }) => key !== 'year' && !values(loan).some(value => value && selected.includes(value)))) return false
-    if (!words.length) return true
-    const text = [loan.title, loan.loan_id, loan.partner, loan.agency, ...loan.regions.map(optionName), describe(descriptions, loan)]
-      .join(' ').toLowerCase()
-    return words.every(word => text.includes(word))
-  }).sort(compare(sort.field, sort.descending))
+  const rows = searchLoans(inYears, query, descriptions)
+    .filter(loan => active.every(({ key, values, selected }) => key === 'year' || values(loan).some(value => value && selected.includes(value))))
+    .sort(compare(sort.field, sort.descending))
 
   const total = sum(rows)
   const released = releasedFrom(rows)
